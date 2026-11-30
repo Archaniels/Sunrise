@@ -60,11 +60,10 @@
         "pdfjs-dist": "Official Mozilla pdf.js ESM engine with native TypeScript types used in apps/desktop for the integrated academic PDF viewer (2.4) and in apps/api legacy Node build for deterministic PDF text and XMP metadata extraction (2.3, reusable for Phase 5 RAG); preferred over pdf-parse which bundles outdated pdf.js v1.10 with CommonJS quirks",
         "@tanstack/react-table": "Headless strictly-typed table state engine for the Reference Manager sortable/filterable workspace table in apps/desktop (2.2) and reused in Phase 6 CSV/XLSX grid; preferred over heavy commercial ag-grid-react"
       }
-    }
-  },
-  "pendingHumanGateDeltas": {
+    },
     "phase3Stage2": {
-      "reason": "Phase 3 (3.1-3.4) TipTap v3 structured academic editor with tables, syntax-highlighted code blocks, and @ mention suggestions; KaTeX live LaTeX math; citeproc + @citation-js/plugin-csl for APA 7th, IEEE, MLA 9th, and extensible CSL XML bibliographies; mammoth + node-html-parser for DOCX import; docx and pdf-lib for multi-format export. Zero native addons or postinstall scripts; no pnpm-workspace.yaml allowBuilds additions required.",
+      "approvedBy": "Human Owner",
+      "approvedAt": "2026-11-30",
       "packages": {
         "@tiptap/core": "apps/desktop (^3.35.1, built-in TS types): TipTap v3 core Node/Mark extension APIs for custom Citation, InlineMath, BlockMath, Bibliography, FileMention, and CommentHighlight nodes (direct declaration required by pnpm strict isolation); preferred over Slate.js (higher custom schema maintenance)",
         "@tiptap/react": "apps/desktop (^3.35.1, built-in TS types): React editor host and NodeView bindings for the TipTap structured academic editor (3.1); preferred over Lexical/Slate due to ProseMirror transactional stability",
@@ -84,5 +83,6 @@
         "pdf-lib": "apps/api (^1.17.1, built-in TS types): Pure-JS/TS deterministic PDF generator supporting multi-page layout, tables, resolved citations, bibliography, equations, and embedded PNG/JPEG figures in Cloud API with zero Chromium binary or native addon (3.4); preferred over puppeteer/playwright Chromium PDF rendering (300+ MB headless browser and Docker sandbox overhead)"
       }
     }
-  }
+  },
+  "pendingHumanGateDeltas": {}
 }
