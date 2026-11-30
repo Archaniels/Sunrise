@@ -93,6 +93,7 @@ export interface FileExplorerService {
     },
   ) => Promise<Result<ProjectFileNode[]>>;
   readonly hasFileInProject: (projectId: string, fileId: string) => Promise<boolean>;
+  readonly hasNonFolderFileInProject: (projectId: string, fileId: string) => Promise<boolean>;
   readonly hasPdfFileInProject: (projectId: string, fileId: string) => Promise<boolean>;
   readonly readFileBytes: (projectId: string, fileId: string) => Promise<Uint8Array | null>;
 }
@@ -928,6 +929,17 @@ export function createFileExplorerService(
     hasFileInProject: async (projectId, fileId): Promise<boolean> => {
       const node = nodes.get(fileId);
       return Boolean(node && node.projectId === projectId && node.deletedAt === null);
+    },
+
+    hasNonFolderFileInProject: async (projectId, fileId): Promise<boolean> => {
+      const node = nodes.get(fileId);
+      return Boolean(
+        node &&
+        node.projectId === projectId &&
+        node.deletedAt === null &&
+        !node.isFolder &&
+        node.s3Key !== null,
+      );
     },
 
     hasPdfFileInProject: async (projectId, fileId): Promise<boolean> => {

@@ -1,6 +1,6 @@
 # Sunrise — Master Implementation Roadmap & Status Report
 
-**Current Stage:** Phase 2 — Complete (Nex Stage 3/4 PASS at `6fc0534`; ready for Phase 3 Stage 1)  
+**Current Stage:** Phase 3 — Complete (Nex Stage 3/4 PASS at `4155763`; ready for Phase 4 Stage 1)  
 **Machine-Readable Tracker:** `docs/status/phases.json`  
 **Architecture Specification:** `docs/architecture/sunrise-architecture.md`
 
@@ -20,10 +20,10 @@
 | **2** | `2.2`     | Project Bibliography DB & Reference Manager UI           | `[x]`             | `[x]`      | `[x]`            | `[x]`         | Done (Verified) |
 | **2** | `2.3`     | DOI, BibTeX/RIS & Deterministic PDF Metadata Ingestion   | `[x]`             | `[x]`      | `[x]`            | `[x]`         | Done (Verified) |
 | **2** | `2.4`     | Integrated Academic PDF Viewer (`pdf.js`) & Highlights   | `[x]`             | `[x]`      | `[x]`            | `[x]`         | Done (Verified) |
-| **3** | `3.1`     | TipTap Academic Editor, Comments, Autosave & Snapshots   | `[ ]`             | `[ ]`      | `[ ]`            | `[ ]`         | Not Started     |
-| **3** | `3.2`     | Inline `@` Search-and-Insert & `[@citekey]` Parsing      | `[ ]`             | `[ ]`      | `[ ]`            | `[ ]`         | Not Started     |
-| **3** | `3.3`     | CSL Engine (APA/IEEE/MLA) & Auto-Updating Bibliography   | `[ ]`             | `[ ]`      | `[ ]`            | `[ ]`         | Not Started     |
-| **3** | `3.4`     | Live LaTeX (KaTeX) & DOCX/PDF/MD/LaTeX Import-Export     | `[ ]`             | `[ ]`      | `[ ]`            | `[ ]`         | Not Started     |
+| **3** | `3.1`     | TipTap Academic Editor, Comments, Autosave & Snapshots   | `[x]`             | `[x]`      | `[x]`            | `[x]`         | Done (Verified) |
+| **3** | `3.2`     | Inline `@` Search-and-Insert & `[@citekey]` Parsing      | `[x]`             | `[x]`      | `[x]`            | `[x]`         | Done (Verified) |
+| **3** | `3.3`     | CSL Engine (APA/IEEE/MLA) & Auto-Updating Bibliography   | `[x]`             | `[x]`      | `[x]`            | `[x]`         | Done (Verified) |
+| **3** | `3.4`     | Live LaTeX (KaTeX) & DOCX/PDF/MD/LaTeX Import-Export     | `[x]`             | `[x]`      | `[x]`            | `[x]`         | Done (Verified) |
 | **4** | `4.1`     | BYOK Envelope-Encrypted Vault & Multi-Provider Router    | `[ ]`             | `[ ]`      | `[ ]`            | `[ ]`         | Not Started     |
 | **4** | `4.2`     | Raven Sidebar, Explicit Context Pills & SSE Streaming    | `[ ]`             | `[ ]`      | `[ ]`            | `[ ]`         | Not Started     |
 | **4** | `4.3`     | Academic Action Buttons & Tiered Tool Approval Engine    | `[ ]`             | `[ ]`      | `[ ]`            | `[ ]`         | Not Started     |

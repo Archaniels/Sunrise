@@ -3,7 +3,7 @@ import type {
   PdfAnnotationRepository,
   PdfAnnotationUpdatePatch,
 } from '../services/pdf-annotation-service.js';
-import type { TransactionPool } from './transaction.js';
+import { withTransaction, type TransactionClient, type TransactionPool } from './transaction.js';
 
 interface QueryExecutor {
   readonly query: (
@@ -83,11 +83,10 @@ function createPoolExecutor(pool: TransactionPool): QueryExecutor {
   };
 }
 
-export function createPostgresPdfAnnotationRepository(
-  pool: TransactionPool,
+function buildAnnotationRepositoryMethods(
+  executor: QueryExecutor,
+  runInTransaction: <T>(fn: (txRepo: PdfAnnotationRepository) => Promise<T>) => Promise<T>,
 ): PdfAnnotationRepository {
-  const executor = createPoolExecutor(pool);
-
   return {
     findById: async (annotationId: string): Promise<PdfAnnotation | null> => {
       const result = await executor.query(
@@ -152,5 +151,26 @@ export function createPostgresPdfAnnotationRepository(
       );
       return (result.rowCount ?? 0) > 0;
     },
+
+    runInTransaction,
   };
+}
+
+function createClientScopedAnnotationRepository(
+  client: TransactionClient,
+): PdfAnnotationRepository {
+  const nestedTx = async <T>(fn: (txRepo: PdfAnnotationRepository) => Promise<T>): Promise<T> =>
+    fn(createClientScopedAnnotationRepository(client));
+  return buildAnnotationRepositoryMethods(client, nestedTx);
+}
+
+export function createPostgresPdfAnnotationRepository(
+  pool: TransactionPool,
+): PdfAnnotationRepository {
+  const runInTransaction = async <T>(
+    fn: (txRepo: PdfAnnotationRepository) => Promise<T>,
+  ): Promise<T> =>
+    withTransaction(pool, (client) => fn(createClientScopedAnnotationRepository(client)));
+
+  return buildAnnotationRepositoryMethods(createPoolExecutor(pool), runInTransaction);
 }

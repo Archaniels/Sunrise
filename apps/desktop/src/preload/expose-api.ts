@@ -8,10 +8,14 @@ import {
   PHASE2_IPC_EVENT_CHANNELS,
   Phase2IpcChannelContracts,
   Phase2IpcEventContracts,
+  PHASE3_IPC_CHANNELS,
+  Phase3IpcChannelContracts,
   type AppVersion,
   type CachedArtifactRecord,
   type ClearOfflineDraftInput,
+  type EditorPreferences,
   type GetCachedArtifactInput,
+  type GetEditorPreferencesInput,
   type GetPdfViewerStateInput,
   type GetWorkspaceLayoutInput,
   type HealthResponse,
@@ -28,9 +32,12 @@ import {
   type PdfViewerState,
   type Phase1SunrisePreloadApi,
   type Phase2SunrisePreloadApi,
+  type Phase3SunrisePreloadApi,
   type PickLocalFilesInput,
   type PickLocalFilesOutput,
   type Result,
+  type SaveExportBundleInput,
+  type SaveExportBundleOutput,
   type SaveLocalFileInput,
   type SaveLocalFileOutput,
   type SaveOfflineDraftInput,
@@ -381,12 +388,82 @@ export function exposePhase1SunriseApi(
   return api;
 }
 
+function buildPhase3EditorNamespace(invoke: PreloadInvoke): Phase3SunrisePreloadApi['editor'] {
+  return Object.freeze({
+    getPreferences: async (
+      input: GetEditorPreferencesInput,
+    ): Promise<Result<EditorPreferences | null>> =>
+      invokeValidatedChannel(
+        invoke,
+        PHASE3_IPC_CHANNELS.EDITOR_GET_PREFERENCES,
+        Phase3IpcChannelContracts[PHASE3_IPC_CHANNELS.EDITOR_GET_PREFERENCES].input,
+        Phase3IpcChannelContracts[PHASE3_IPC_CHANNELS.EDITOR_GET_PREFERENCES].output,
+        input,
+      ),
+    savePreferences: async (preferences: EditorPreferences): Promise<Result<EditorPreferences>> =>
+      invokeValidatedChannel(
+        invoke,
+        PHASE3_IPC_CHANNELS.EDITOR_SAVE_PREFERENCES,
+        Phase3IpcChannelContracts[PHASE3_IPC_CHANNELS.EDITOR_SAVE_PREFERENCES].input,
+        Phase3IpcChannelContracts[PHASE3_IPC_CHANNELS.EDITOR_SAVE_PREFERENCES].output,
+        preferences,
+      ),
+    saveExportBundle: async (
+      input: SaveExportBundleInput,
+    ): Promise<Result<SaveExportBundleOutput>> =>
+      invokeValidatedChannel(
+        invoke,
+        PHASE3_IPC_CHANNELS.EDITOR_SAVE_EXPORT_BUNDLE,
+        Phase3IpcChannelContracts[PHASE3_IPC_CHANNELS.EDITOR_SAVE_EXPORT_BUNDLE].input,
+        Phase3IpcChannelContracts[PHASE3_IPC_CHANNELS.EDITOR_SAVE_EXPORT_BUNDLE].output,
+        input,
+      ),
+    syncOfflineDraft: async (input: SaveOfflineDraftInput): Promise<Result<OfflineDraftRecord>> =>
+      invokeValidatedChannel(
+        invoke,
+        PHASE3_IPC_CHANNELS.EDITOR_SYNC_OFFLINE_DRAFT,
+        Phase3IpcChannelContracts[PHASE3_IPC_CHANNELS.EDITOR_SYNC_OFFLINE_DRAFT].input,
+        Phase3IpcChannelContracts[PHASE3_IPC_CHANNELS.EDITOR_SYNC_OFFLINE_DRAFT].output,
+        input,
+      ),
+  });
+}
+
+export function createPhase3PreloadApi(
+  invoke: PreloadInvoke,
+  subscribe?: PreloadEventSubscribe,
+): Phase3SunrisePreloadApi {
+  const phase2 = createPhase2PreloadApi(invoke, subscribe);
+  return Object.freeze({
+    app: phase2.app,
+    window: phase2.window,
+    shell: phase2.shell,
+    auth: phase2.auth,
+    workspace: phase2.workspace,
+    files: phase2.files,
+    cache: phase2.cache,
+    references: phase2.references,
+    pdf: phase2.pdf,
+    editor: buildPhase3EditorNamespace(invoke),
+  });
+}
+
 export function exposePhase2SunriseApi(
   bridge: ContextBridgeLike<Phase2SunrisePreloadApi>,
   invoke: PreloadInvoke,
   subscribe?: PreloadEventSubscribe,
 ): Phase2SunrisePreloadApi {
   const api = createPhase2PreloadApi(invoke, subscribe);
+  bridge.exposeInMainWorld('sunrise', api);
+  return api;
+}
+
+export function exposePhase3SunriseApi(
+  bridge: ContextBridgeLike<Phase3SunrisePreloadApi>,
+  invoke: PreloadInvoke,
+  subscribe?: PreloadEventSubscribe,
+): Phase3SunrisePreloadApi {
+  const api = createPhase3PreloadApi(invoke, subscribe);
   bridge.exposeInMainWorld('sunrise', api);
   return api;
 }

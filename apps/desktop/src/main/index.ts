@@ -9,6 +9,7 @@ import {
   type Phase1IpcRouterServices,
 } from './controllers/phase1-ipc-router.js';
 import { registerPhase2IpcHandlers } from './controllers/phase2-ipc-router.js';
+import { registerPhase3IpcHandlers } from './controllers/phase3-ipc-router.js';
 import {
   createLocalCacheRepository,
   type LocalCacheRepository,
@@ -23,6 +24,7 @@ import {
   createDeepLinkBroadcaster,
   createPhase2DesktopService,
 } from './services/phase2-desktop-service.js';
+import { createPhase3DesktopService } from './services/phase3-desktop-service.js';
 import { createDesktopServices } from './services/system-service.js';
 import {
   applyCspToResponseHeaders,
@@ -187,15 +189,30 @@ export async function startDesktopApp(): Promise<void> {
     },
     onDeepLinkOpened: createDeepLinkBroadcaster(() => mainWindow),
   });
+  const phase3Services = createPhase3DesktopService({
+    showSaveDialog: async (suggestedName) => {
+      const result = await dialog.showSaveDialog({ defaultPath: suggestedName });
+      return {
+        canceled: result.canceled,
+        ...(result.filePath !== undefined ? { filePath: result.filePath } : {}),
+      };
+    },
+    writeFileBytes: async (filePath, data) => {
+      await writeFile(filePath, data);
+    },
+    saveOfflineDraftRecord: (input) => localCache.saveDraft(input),
+  });
 
   cleanupRegisteredIpc?.();
   const cleanupPhase0 = registerIpcHandlers(ipcMain, phase0Services);
   const cleanupPhase1 = registerPhase1IpcHandlers(ipcMain, phase1Services);
   const cleanupPhase2 = registerPhase2IpcHandlers(ipcMain, phase2Services);
+  const cleanupPhase3 = registerPhase3IpcHandlers(ipcMain, phase3Services);
   cleanupRegisteredIpc = (): void => {
     cleanupPhase0();
     cleanupPhase1();
     cleanupPhase2();
+    cleanupPhase3();
   };
 
   mainWindow.on('closed', () => {

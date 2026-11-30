@@ -1,8 +1,8 @@
 {
   "project": "sunrise",
   "schemaVersion": "1.0.0",
-  "updatedAt": "2026-11-25T10:16:00+07:00",
-  "activePhase": 2,
+  "updatedAt": "2026-11-30T11:55:00+07:00",
+  "activePhase": 3,
   "phases": [
     {
       "id": 0,
@@ -161,45 +161,45 @@
         {
           "id": "3.1",
           "title": "TipTap Structured Academic Editor, Comments & Autosave",
-          "status": "not_started",
+          "status": "done",
           "stages": {
-            "stage1ContractsTests": "pending",
-            "humanGate": "pending",
-            "stage2Implementation": "pending",
-            "stage3Verification": "pending"
+            "stage1ContractsTests": "done",
+            "humanGate": "done",
+            "stage2Implementation": "done",
+            "stage3Verification": "done"
           }
         },
         {
           "id": "3.2",
           "title": "Inline @ Global/Citation Autocomplete & [@citekey] Engine",
-          "status": "not_started",
+          "status": "done",
           "stages": {
-            "stage1ContractsTests": "pending",
-            "humanGate": "pending",
-            "stage2Implementation": "pending",
-            "stage3Verification": "pending"
+            "stage1ContractsTests": "done",
+            "humanGate": "done",
+            "stage2Implementation": "done",
+            "stage3Verification": "done"
           }
         },
         {
           "id": "3.3",
           "title": "CSL Citation Formatter (citeproc) & Auto-Updating Bibliography",
-          "status": "not_started",
+          "status": "done",
           "stages": {
-            "stage1ContractsTests": "pending",
-            "humanGate": "pending",
-            "stage2Implementation": "pending",
-            "stage3Verification": "pending"
+            "stage1ContractsTests": "done",
+            "humanGate": "done",
+            "stage2Implementation": "done",
+            "stage3Verification": "done"
           }
         },
         {
           "id": "3.4",
           "title": "Live LaTeX Equations (KaTeX) & Document Import/Export Pipeline",
-          "status": "not_started",
+          "status": "done",
           "stages": {
-            "stage1ContractsTests": "pending",
-            "humanGate": "pending",
-            "stage2Implementation": "pending",
-            "stage3Verification": "pending"
+            "stage1ContractsTests": "done",
+            "humanGate": "done",
+            "stage2Implementation": "done",
+            "stage3Verification": "done"
           }
         }
       ]

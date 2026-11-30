@@ -37,6 +37,9 @@ export interface PdfAnnotationRepository {
     patch: PdfAnnotationUpdatePatch,
   ) => Promise<PdfAnnotation | null>;
   readonly deleteById: (projectId: string, annotationId: string) => Promise<boolean>;
+  readonly runInTransaction?: <T>(
+    fn: (txRepo: PdfAnnotationRepository) => Promise<T>,
+  ) => Promise<T>;
 }
 
 export interface PdfAnnotationServiceOptions {
@@ -67,9 +70,20 @@ export interface PdfAnnotationService {
   ) => Promise<Result<{ readonly deleted: true }>>;
 }
 
-export function createInMemoryPdfAnnotationRepository(): PdfAnnotationRepository {
-  const store = new Map<string, PdfAnnotation>();
+function executeInAnnotationTransaction<T>(
+  repo: PdfAnnotationRepository,
+  fn: (txRepo: PdfAnnotationRepository) => Promise<T>,
+): Promise<T> {
+  if (repo.runInTransaction) {
+    return repo.runInTransaction(fn);
+  }
+  return fn(repo);
+}
 
+function buildInMemoryAnnotationMethods(
+  store: Map<string, PdfAnnotation>,
+  runInTransaction: <T>(fn: (txRepo: PdfAnnotationRepository) => Promise<T>) => Promise<T>,
+): PdfAnnotationRepository {
   return {
     findById: async (annotationId) => store.get(annotationId) ?? null,
     listByFile: async (projectId, fileId) => {
@@ -106,7 +120,48 @@ export function createInMemoryPdfAnnotationRepository(): PdfAnnotationRepository
       }
       return store.delete(annotationId);
     },
+    runInTransaction,
   };
+}
+
+function replaceAnnotationMap(
+  target: Map<string, PdfAnnotation>,
+  source: ReadonlyMap<string, PdfAnnotation>,
+): void {
+  target.clear();
+  for (const [key, value] of source.entries()) {
+    target.set(key, value);
+  }
+}
+
+export function createInMemoryPdfAnnotationRepository(): PdfAnnotationRepository {
+  const store = new Map<string, PdfAnnotation>();
+  let txQueue: Promise<void> = Promise.resolve();
+
+  const runInTransaction = async <T>(
+    fn: (txRepo: PdfAnnotationRepository) => Promise<T>,
+  ): Promise<T> => {
+    const previous = txQueue;
+    let release: () => void = () => undefined;
+    txQueue = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await previous;
+    const stagedStore = new Map(store);
+    const nestedTx = async <U>(
+      inner: (txRepo: PdfAnnotationRepository) => Promise<U>,
+    ): Promise<U> => inner(txScopedRepo);
+    const txScopedRepo = buildInMemoryAnnotationMethods(stagedStore, nestedTx);
+    try {
+      const result = await fn(txScopedRepo);
+      replaceAnnotationMap(store, stagedStore);
+      return result;
+    } finally {
+      release();
+    }
+  };
+
+  return buildInMemoryAnnotationMethods(store, runInTransaction);
 }
 
 function areValidIds(projectId: string, annotationId: string): boolean {
@@ -205,7 +260,7 @@ export function createPdfAnnotationService(
         createdAt: nowIso,
         updatedAt: nowIso,
       });
-      await repo.insert(created);
+      await executeInAnnotationTransaction(repo, (txRepo) => txRepo.insert(created));
       return ok(created);
     },
 
@@ -263,11 +318,13 @@ export function createPdfAnnotationService(
           message: parsed.error.issues[0]?.message ?? 'Invalid PDF annotation update payload',
         });
       }
-      const updated = await repo.update(projectId, annotationId, {
-        ...(parsed.data.note !== undefined ? { note: parsed.data.note } : {}),
-        ...(parsed.data.color !== undefined ? { color: parsed.data.color } : {}),
-        updatedAt: now().toISOString(),
-      });
+      const updated = await executeInAnnotationTransaction(repo, (txRepo) =>
+        txRepo.update(projectId, annotationId, {
+          ...(parsed.data.note !== undefined ? { note: parsed.data.note } : {}),
+          ...(parsed.data.color !== undefined ? { color: parsed.data.color } : {}),
+          updatedAt: now().toISOString(),
+        }),
+      );
       if (!updated) {
         return err({ code: 'NOT_FOUND', message: 'PDF annotation not found' });
       }
@@ -285,7 +342,9 @@ export function createPdfAnnotationService(
       if (!areValidIds(projectId, annotationId)) {
         return err({ code: 'VALIDATION_ERROR', message: 'Invalid projectId or annotationId' });
       }
-      const deleted = await repo.deleteById(projectId, annotationId);
+      const deleted = await executeInAnnotationTransaction(repo, (txRepo) =>
+        txRepo.deleteById(projectId, annotationId),
+      );
       if (!deleted) {
         return err({ code: 'NOT_FOUND', message: 'PDF annotation not found' });
       }

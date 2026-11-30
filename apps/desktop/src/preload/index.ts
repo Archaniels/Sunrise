@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { exposePhase2SunriseApi } from './expose-api.js';
+import { exposePhase3SunriseApi } from './expose-api.js';
 
-exposePhase2SunriseApi(
+exposePhase3SunriseApi(
   contextBridge,
   (channel: string, payload?: unknown) => ipcRenderer.invoke(channel, payload),
   (channel: string, listener: (payload: unknown) => void) => {

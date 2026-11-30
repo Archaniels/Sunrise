@@ -60,6 +60,28 @@
         "pdfjs-dist": "Official Mozilla pdf.js ESM engine with native TypeScript types used in apps/desktop for the integrated academic PDF viewer (2.4) and in apps/api legacy Node build for deterministic PDF text and XMP metadata extraction (2.3, reusable for Phase 5 RAG); preferred over pdf-parse which bundles outdated pdf.js v1.10 with CommonJS quirks",
         "@tanstack/react-table": "Headless strictly-typed table state engine for the Reference Manager sortable/filterable workspace table in apps/desktop (2.2) and reused in Phase 6 CSV/XLSX grid; preferred over heavy commercial ag-grid-react"
       }
+    },
+    "phase3Stage2": {
+      "approvedBy": "Human Owner",
+      "approvedAt": "2026-11-30",
+      "packages": {
+        "@tiptap/core": "apps/desktop (^3.35.1, built-in TS types): TipTap v3 core Node/Mark extension APIs for custom Citation, InlineMath, BlockMath, Bibliography, FileMention, and CommentHighlight nodes (direct declaration required by pnpm strict isolation); preferred over Slate.js (higher custom schema maintenance)",
+        "@tiptap/react": "apps/desktop (^3.35.1, built-in TS types): React editor host and NodeView bindings for the TipTap structured academic editor (3.1); preferred over Lexical/Slate due to ProseMirror transactional stability",
+        "@tiptap/pm": "apps/desktop (^3.35.1): Official ProseMirror peer package required by TipTap v3 for document transactions, plugins, and comment highlight decorations (3.1)",
+        "@tiptap/starter-kit": "apps/desktop (^3.35.1, built-in TS types): TipTap v3 core rich-text extensions including paragraphs, headings, bold, italic, underline, strike, link, code, lists, blockquotes, horizontal rule, and undo/redo history (3.1; v3 bundles underline and link so separate packages are unnecessary)",
+        "@tiptap/extension-image": "apps/desktop (^3.35.1, built-in TS types): Embedded image and figure block node for academic manuscripts (3.1, 3.4)",
+        "@tiptap/extension-table": "apps/desktop (^3.35.1, built-in TS types): TipTap v3 unified table bundle (Table, TableRow, TableCell, TableHeader) for structured academic tables (3.1, 3.4)",
+        "@tiptap/extension-code-block-lowlight": "apps/desktop (^3.35.1, built-in TS types): Syntax-highlighted code block TipTap extension (3.1)",
+        "lowlight": "apps/desktop (^3.3.0, built-in TS types): Pure-JS ESM highlight.js AST engine powering @tiptap/extension-code-block-lowlight (3.1); zero native builds",
+        "@tiptap/suggestion": "apps/desktop (^3.35.1, built-in TS types): Official TipTap trigger and range suggestion utility powering inline @ citation/file/literature autocomplete (3.2); preferred over hand-rolled ProseMirror cursor tracking",
+        "katex": "apps/desktop (^0.19.1, built-in TS types): Fast synchronous pure-JS LaTeX math renderer ($...$ and $$...$$) with non-crashing throwOnError:false error indicator (3.4); preferred over MathJax (heavier async startup and bundle)",
+        "citeproc": "apps/api (^2.4.63): Canonical pure-JS CSL 1.0.2 engine (citeproc-js) for inline citation cluster rendering, sequential IEEE renumbering on reorder, APA 7th/MLA 9th formatting, and dynamic bibliography generation with extensible CSL XML styles (3.3); preferred over regex citation formatters",
+        "@citation-js/plugin-csl": "apps/api (^0.9.0, built-in TS types): Official CSL plugin companion to approved @citation-js/core (^0.9.0) providing en-US locale data, CSL XML template registry integration, and CSL-JSON interoperability (3.3); preferred over unmaintained standalone locale tarballs",
+        "mammoth": "apps/api (^1.13.0, built-in TS types): Pure-JS .docx to clean semantic HTML converter for DOCX import into native Sunrise TipTap JSON (3.4); preferred over raw OOXML ZIP parsing or external LibreOffice CLI",
+        "node-html-parser": "apps/api (^9.0.7, built-in TS types): Zero-native HTML AST parser converting mammoth HTML deterministically into typed AcademicDocJson (3.4); preferred over jsdom (heavy DOM runtime) and brittle regex HTML parsing",
+        "docx": "apps/api (^9.16.2, built-in TS types): Pure-TS programmatic OOXML .docx generator preserving headings, formatted paragraphs, tables, resolved citations, bibliography, equations, and embedded figures (3.4); preferred over unmaintained html-docx-js",
+        "pdf-lib": "apps/api (^1.17.1, built-in TS types): Pure-JS/TS deterministic PDF generator supporting multi-page layout, tables, resolved citations, bibliography, equations, and embedded PNG/JPEG figures in Cloud API with zero Chromium binary or native addon (3.4); preferred over puppeteer/playwright Chromium PDF rendering (300+ MB headless browser and Docker sandbox overhead)"
+      }
     }
   },
   "pendingHumanGateDeltas": {}
