@@ -1,7 +1,7 @@
 {
   "project": "sunrise",
   "schemaVersion": "1.0.0",
-  "updatedAt": "2026-11-25T10:16:00+07:00",
+  "updatedAt": "2026-11-30T10:50:00+07:00",
   "activePhase": 2,
   "phases": [
     {
@@ -161,9 +161,9 @@
         {
           "id": "3.1",
           "title": "TipTap Structured Academic Editor, Comments & Autosave",
-          "status": "not_started",
+          "status": "stage1_ready",
           "stages": {
-            "stage1ContractsTests": "pending",
+            "stage1ContractsTests": "done",
             "humanGate": "pending",
             "stage2Implementation": "pending",
             "stage3Verification": "pending"
@@ -172,9 +172,9 @@
         {
           "id": "3.2",
           "title": "Inline @ Global/Citation Autocomplete & [@citekey] Engine",
-          "status": "not_started",
+          "status": "stage1_ready",
           "stages": {
-            "stage1ContractsTests": "pending",
+            "stage1ContractsTests": "done",
             "humanGate": "pending",
             "stage2Implementation": "pending",
             "stage3Verification": "pending"
@@ -183,9 +183,9 @@
         {
           "id": "3.3",
           "title": "CSL Citation Formatter (citeproc) & Auto-Updating Bibliography",
-          "status": "not_started",
+          "status": "stage1_ready",
           "stages": {
-            "stage1ContractsTests": "pending",
+            "stage1ContractsTests": "done",
             "humanGate": "pending",
             "stage2Implementation": "pending",
             "stage3Verification": "pending"
@@ -194,9 +194,9 @@
         {
           "id": "3.4",
           "title": "Live LaTeX Equations (KaTeX) & Document Import/Export Pipeline",
-          "status": "not_started",
+          "status": "stage1_ready",
           "stages": {
-            "stage1ContractsTests": "pending",
+            "stage1ContractsTests": "done",
             "humanGate": "pending",
             "stage2Implementation": "pending",
             "stage3Verification": "pending"
