@@ -99,6 +99,7 @@ describe('Phase 0.2 Cloud API health server, redaction, migrations, and probe ad
       '0001_auth_and_projects.sql',
       '0002_project_files.sql',
       '0003_references_and_pdf_annotations.sql',
+      '0004_documents_and_citations.sql',
     ]);
     expect(firstRun.skipped).toEqual([]);
 
