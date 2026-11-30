@@ -1,9 +1,20 @@
 import {
+  CslStyleIdSchema,
   DEFAULT_CITATION_STYLE_ID,
-  type CitationNodeAttrs,
+  type AcademicDocJson,
   type CslStyleId,
+  type DocumentBlockNode,
+  type DocumentInlineNode,
+  type DocumentMark,
 } from '@sunrise/shared';
-import { Extension, Mark, mergeAttributes, Node, type AnyExtension } from '@tiptap/core';
+import {
+  Extension,
+  Mark,
+  mergeAttributes,
+  Node,
+  type AnyExtension,
+  type JSONContent,
+} from '@tiptap/core';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import Image from '@tiptap/extension-image';
 import { TableKit } from '@tiptap/extension-table';
@@ -27,6 +38,36 @@ export function isSafeEditorImageSrc(src: string): boolean {
   }
 }
 
+export function isAllowedEditorLinkUri(uri: string): boolean {
+  const trimmed = uri.trim();
+  if (SUNRISE_FILE_PROTOCOL_REGEX.test(trimmed)) {
+    return true;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function readStringAttr(attrs: Readonly<Record<string, unknown>>, key: string): string {
+  const value = attrs[key];
+  return typeof value === 'string' ? value : '';
+}
+
+function readStringArrayAttr(attrs: Readonly<Record<string, unknown>>, key: string): string[] {
+  const value = attrs[key];
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter((item): item is string => typeof item === 'string');
+}
+
+function emptyStringList(): string[] {
+  return [];
+}
+
 export const CitationNode = Node.create({
   name: 'citation',
   group: 'inline',
@@ -36,7 +77,7 @@ export const CitationNode = Node.create({
   addAttributes() {
     return {
       citationId: { default: '' },
-      citeKeys: { default: [] as string[] },
+      citeKeys: { default: emptyStringList() },
       prefix: { default: null },
       suffix: { default: null },
       locator: { default: null },
@@ -50,13 +91,14 @@ export const CitationNode = Node.create({
   },
 
   renderHTML({ HTMLAttributes }) {
-    const attrs = HTMLAttributes as Partial<CitationNodeAttrs>;
-    const keys = Array.isArray(attrs.citeKeys) ? attrs.citeKeys : [];
-    const label = attrs.rawToken ?? `[@${keys.join('; @')}]`;
+    const citationId = readStringAttr(HTMLAttributes, 'citationId');
+    const keys = readStringArrayAttr(HTMLAttributes, 'citeKeys');
+    const rawToken = readStringAttr(HTMLAttributes, 'rawToken');
+    const label = rawToken.length > 0 ? rawToken : `[@${keys.join('; @')}]`;
     return [
       'span',
       mergeAttributes(HTMLAttributes, {
-        'data-sunrise-citation': attrs.citationId ?? '',
+        'data-sunrise-citation': citationId,
         class: 'sunrise-citation-node',
       }),
       label,
@@ -81,7 +123,7 @@ export const InlineMathNode = Node.create({
   },
 
   renderHTML({ HTMLAttributes }) {
-    const latex = typeof HTMLAttributes['latex'] === 'string' ? HTMLAttributes['latex'] : '';
+    const latex = readStringAttr(HTMLAttributes, 'latex');
     return [
       'span',
       mergeAttributes(HTMLAttributes, {
@@ -110,7 +152,7 @@ export const BlockMathNode = Node.create({
   },
 
   renderHTML({ HTMLAttributes }) {
-    const latex = typeof HTMLAttributes['latex'] === 'string' ? HTMLAttributes['latex'] : '';
+    const latex = readStringAttr(HTMLAttributes, 'latex');
     return [
       'div',
       mergeAttributes(HTMLAttributes, {
@@ -130,7 +172,7 @@ export const BibliographyNode = Node.create({
 
   addAttributes() {
     return {
-      styleId: { default: DEFAULT_CITATION_STYLE_ID as CslStyleId },
+      styleId: { default: DEFAULT_CITATION_STYLE_ID },
       readOnly: { default: true },
     };
   },
@@ -171,7 +213,8 @@ export const FileMentionNode = Node.create({
   },
 
   renderHTML({ HTMLAttributes }) {
-    const label = typeof HTMLAttributes['label'] === 'string' ? HTMLAttributes['label'] : 'file';
+    const rawLabel = readStringAttr(HTMLAttributes, 'label');
+    const label = rawLabel.length > 0 ? rawLabel : 'file';
     return [
       'span',
       mergeAttributes(HTMLAttributes, {
@@ -200,7 +243,7 @@ export const CommentHighlightMark = Mark.create({
     return [
       'mark',
       mergeAttributes(HTMLAttributes, {
-        'data-comment-id': String(HTMLAttributes['commentId'] ?? ''),
+        'data-comment-id': readStringAttr(HTMLAttributes, 'commentId'),
         class: 'sunrise-comment-highlight',
       }),
       0,
@@ -219,7 +262,7 @@ export const SafeAcademicImage = Image.extend({
   },
 
   renderHTML({ HTMLAttributes }) {
-    const rawSrc = typeof HTMLAttributes['src'] === 'string' ? HTMLAttributes['src'] : '';
+    const rawSrc = readStringAttr(HTMLAttributes, 'src');
     const safeSrc = isSafeEditorImageSrc(rawSrc) ? rawSrc : '';
     return ['img', mergeAttributes(HTMLAttributes, { src: safeSrc })];
   },
@@ -259,6 +302,141 @@ function createMentionTriggerExtension(callbacks?: MentionTriggerCallbacks): Ext
   });
 }
 
+function convertMarkToTipTap(mark: DocumentMark): {
+  readonly type: string;
+  readonly attrs?: Record<string, unknown>;
+} {
+  if (mark.type === 'link') {
+    const attrs: Record<string, unknown> = { href: mark.attrs.href };
+    if (mark.attrs.title !== undefined) {
+      attrs['title'] = mark.attrs.title;
+    }
+    return { type: 'link', attrs };
+  }
+  if (mark.type === 'commentHighlight') {
+    return { type: 'commentHighlight', attrs: { commentId: mark.attrs.commentId } };
+  }
+  return { type: mark.type };
+}
+
+function convertInlineNodeToTipTap(node: DocumentInlineNode): JSONContent {
+  if (node.type === 'text') {
+    const out: JSONContent = { type: 'text', text: node.text };
+    if (node.marks !== undefined) {
+      out.marks = node.marks.map(convertMarkToTipTap);
+    }
+    return out;
+  }
+  if (node.type === 'hardBreak') {
+    return { type: 'hardBreak' };
+  }
+  if (node.type === 'citation') {
+    return { type: 'citation', attrs: { ...node.attrs } };
+  }
+  if (node.type === 'inlineMath') {
+    return { type: 'inlineMath', attrs: { latex: node.attrs.latex } };
+  }
+  return { type: 'fileMention', attrs: { ...node.attrs } };
+}
+
+function attachInlineContent(
+  node: JSONContent,
+  inline: ReadonlyArray<DocumentInlineNode> | undefined,
+): JSONContent {
+  if (inline !== undefined) {
+    node.content = inline.map(convertInlineNodeToTipTap);
+  }
+  return node;
+}
+
+function convertSimpleBlockToTipTap(block: DocumentBlockNode): JSONContent | null {
+  if (block.type === 'paragraph') {
+    return attachInlineContent({ type: 'paragraph' }, block.content);
+  }
+  if (block.type === 'heading') {
+    return attachInlineContent(
+      { type: 'heading', attrs: { level: block.attrs.level } },
+      block.content,
+    );
+  }
+  if (block.type === 'codeBlock') {
+    return attachInlineContent(
+      { type: 'codeBlock', attrs: { language: block.attrs.language } },
+      block.content,
+    );
+  }
+  if (block.type === 'horizontalRule') {
+    return { type: 'horizontalRule' };
+  }
+  if (block.type === 'image' || block.type === 'blockMath' || block.type === 'bibliography') {
+    return { type: block.type, attrs: { ...block.attrs } };
+  }
+  return null;
+}
+
+function convertBlockNodeToTipTap(block: DocumentBlockNode): JSONContent {
+  const simple = convertSimpleBlockToTipTap(block);
+  if (simple !== null) {
+    return simple;
+  }
+  if (block.type === 'blockquote') {
+    return { type: 'blockquote', content: block.content.map(convertBlockNodeToTipTap) };
+  }
+  if (block.type === 'bulletList') {
+    return {
+      type: 'bulletList',
+      content: block.content.map((item) => ({
+        type: 'listItem',
+        content: item.content.map(convertBlockNodeToTipTap),
+      })),
+    };
+  }
+  if (block.type === 'orderedList') {
+    const out: JSONContent = {
+      type: 'orderedList',
+      content: block.content.map((item) => ({
+        type: 'listItem',
+        content: item.content.map(convertBlockNodeToTipTap),
+      })),
+    };
+    if (block.attrs !== undefined) {
+      out.attrs = { start: block.attrs.start };
+    }
+    return out;
+  }
+  if (block.type === 'table') {
+    return {
+      type: 'table',
+      content: block.content.map((row) => ({
+        type: 'tableRow',
+        content: row.content.map((cell) => {
+          const cellJson: JSONContent = {
+            type: cell.type,
+            content: cell.content.map(convertBlockNodeToTipTap),
+          };
+          if (cell.attrs !== undefined) {
+            cellJson.attrs = { ...cell.attrs };
+          }
+          return cellJson;
+        }),
+      })),
+    };
+  }
+  return { type: 'paragraph' };
+}
+
+export function academicDocToTipTapContent(doc: AcademicDocJson): JSONContent {
+  return {
+    type: 'doc',
+    content: doc.content.map(convertBlockNodeToTipTap),
+  };
+}
+
+export function parseSelectedCitationStyleId(rawValue: string): CslStyleId | null {
+  const parsed = CslStyleIdSchema.safeParse(rawValue);
+  return parsed.success ? parsed.data : null;
+}
+
 export function createAcademicEditorExtensions(
   mentionCallbacks?: MentionTriggerCallbacks,
 ): AnyExtension[] {
@@ -269,7 +447,8 @@ export function createAcademicEditorExtensions(
       link: {
         openOnClick: false,
         autolink: false,
-        protocols: ['https'],
+        protocols: ['https', 'http', 'sunrise-file'],
+        isAllowedUri: (url: string) => isAllowedEditorLinkUri(url),
       },
     }),
     CodeBlockLowlight.configure({

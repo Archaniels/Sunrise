@@ -4,6 +4,7 @@ import {
   AcademicDocJsonSchema,
   BibliographyEntrySchema,
   BUILTIN_CSL_STYLES,
+  BUILTIN_CSL_STYLE_IDS,
   CslStyleIdSchema,
   CslStyleMetadataSchema,
   err,
@@ -30,15 +31,29 @@ import {
 import CSL, { type CiteprocCitationItem } from 'citeproc';
 import { XMLValidator } from 'fast-xml-parser';
 
+export const DEFAULT_MAX_CUSTOM_CSL_STYLES = 64;
+
+export interface CslFormatterServiceOptions {
+  readonly maxCustomStyles?: number;
+  readonly engineFactory?: (
+    sys: ConstructorParameters<typeof CSL.Engine>[0],
+    styleXml: string,
+  ) => InstanceType<typeof CSL.Engine>;
+}
+
 export interface FormatDocumentRequest {
   readonly styleId: string;
   readonly contentJson: AcademicDocJson;
   readonly references: readonly Reference[];
+  readonly projectId?: string;
 }
 
 export interface CslFormatterService {
-  readonly listStyles: () => CslStyleMetadata[];
-  readonly registerStyle: (input: RegisterCslStyleInput) => Result<CslStyleMetadata>;
+  readonly listStyles: (projectId?: string) => CslStyleMetadata[];
+  readonly registerStyle: (
+    input: RegisterCslStyleInput,
+    projectId?: string,
+  ) => Result<CslStyleMetadata>;
   readonly formatDocument: (
     input: FormatDocumentRequest,
   ) => Result<FormatDocumentCitationsResponse>;
@@ -48,6 +63,10 @@ interface RegisteredCslStyle {
   readonly metadata: CslStyleMetadata;
   readonly xml: string;
 }
+
+const DISALLOWED_XML_DECLARATION_REGEX = /<!\s*(?:DOCTYPE|ENTITY)\b/i;
+
+const BUILTIN_ID_SET: ReadonlySet<string> = new Set(BUILTIN_CSL_STYLE_IDS);
 
 const IEEE_CSL_XML = `<?xml version="1.0" encoding="utf-8"?>
 <style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0" demote-non-dropping-particle="sort-only">
@@ -192,6 +211,12 @@ function escapeHtml(text: string): string {
 }
 
 function validateCslXmlTemplate(xml: string, localeXml: string): Result<true> {
+  if (DISALLOWED_XML_DECLARATION_REGEX.test(xml)) {
+    return err({
+      code: 'VALIDATION_ERROR',
+      message: 'CSL XML must not contain DOCTYPE or ENTITY declarations',
+    });
+  }
   const validation = XMLValidator.validate(xml);
   if (validation !== true) {
     return err({
@@ -393,24 +418,145 @@ function buildBibliographyEntries(
   return entries;
 }
 
-export function createCslFormatterService(): CslFormatterService {
+function formatWithEngine(
+  styleEntry: RegisteredCslStyle,
+  doc: AcademicDocJson,
+  references: readonly Reference[],
+  localeXml: string,
+  engineFactory: NonNullable<CslFormatterServiceOptions['engineFactory']>,
+): Result<FormatDocumentCitationsResponse> {
+  const refsByLowerKey = new Map<string, Reference>();
+  const refsByCanonicalKey = new Map<string, Reference>();
+  const cslItemsByKey = new Map<string, CslItemJson>();
+  for (const ref of references) {
+    refsByLowerKey.set(ref.citeKey.toLowerCase(), ref);
+    refsByCanonicalKey.set(ref.citeKey, ref);
+    cslItemsByKey.set(ref.citeKey, referenceToCslItem(ref));
+  }
+  try {
+    const engine = engineFactory(
+      {
+        retrieveLocale: () => localeXml,
+        retrieveItem: (id: string) => {
+          const item = cslItemsByKey.get(id);
+          return item ? { ...item } : undefined;
+        },
+      },
+      styleEntry.xml,
+    );
+    const occurrences = extractDocumentCitationOccurrences(doc);
+    const { inlineCitations, unresolvedWarnings, citedCanonicalKeys } = runInlineClusters(
+      engine,
+      occurrences,
+      refsByLowerKey,
+    );
+    const entries = buildBibliographyEntries(
+      engine,
+      styleEntry.metadata,
+      refsByCanonicalKey,
+      citedCanonicalKeys,
+    );
+    const bibliography = RenderedBibliographySchema.parse({
+      styleId: styleEntry.metadata.id,
+      heading: styleEntry.metadata.id === 'mla-9' ? 'Works Cited' : 'References',
+      entries,
+      isReadOnly: true,
+      totalCitedSources: entries.length,
+    });
+    return ok(
+      FormatDocumentCitationsResponseSchema.parse({
+        styleId: styleEntry.metadata.id,
+        inlineCitations,
+        bibliography,
+        unresolvedWarnings,
+      }),
+    );
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error && error.message.trim().length > 0
+        ? error.message.trim().slice(0, 400)
+        : 'CSL formatting engine failed to render citations';
+    return err({ code: 'VALIDATION_ERROR', message });
+  }
+}
+
+export function createCslFormatterService(
+  options: CslFormatterServiceOptions = {},
+): CslFormatterService {
   const localeXml = loadPluginLocaleXml();
-  const registry = new Map<string, RegisteredCslStyle>([
+  const maxCustomStyles = Math.max(1, options.maxCustomStyles ?? DEFAULT_MAX_CUSTOM_CSL_STYLES);
+  const engineFactory: NonNullable<CslFormatterServiceOptions['engineFactory']> =
+    options.engineFactory ?? ((sys, xml) => new CSL.Engine(sys, xml));
+  const builtInRegistry = new Map<string, RegisteredCslStyle>([
     ['apa-7', { metadata: BUILTIN_CSL_STYLES['apa-7'], xml: loadPluginApaXml() }],
     ['ieee', { metadata: BUILTIN_CSL_STYLES.ieee, xml: IEEE_CSL_XML }],
     ['mla-9', { metadata: BUILTIN_CSL_STYLES['mla-9'], xml: MLA9_CSL_XML }],
   ]);
+  const customRegistriesByScope = new Map<string, Map<string, RegisteredCslStyle>>();
+
+  const getScopeMap = (projectId: string | undefined): Map<string, RegisteredCslStyle> => {
+    const scopeKey = projectId ?? '__default__';
+    const existing = customRegistriesByScope.get(scopeKey);
+    if (existing) {
+      return existing;
+    }
+    const created = new Map<string, RegisteredCslStyle>();
+    customRegistriesByScope.set(scopeKey, created);
+    return created;
+  };
+
+  const resolveStyleEntry = (
+    styleId: string,
+    projectId: string | undefined,
+  ): RegisteredCslStyle | undefined => {
+    const builtIn = builtInRegistry.get(styleId);
+    if (builtIn) {
+      return builtIn;
+    }
+    if (projectId !== undefined) {
+      return customRegistriesByScope.get(projectId)?.get(styleId);
+    }
+    return customRegistriesByScope.get('__default__')?.get(styleId);
+  };
 
   return {
-    listStyles: (): CslStyleMetadata[] =>
-      Array.from(registry.values()).map((entry) => entry.metadata),
+    listStyles: (projectId?: string): CslStyleMetadata[] => {
+      const builtIns = Array.from(builtInRegistry.values()).map((entry) => entry.metadata);
+      const customScope =
+        projectId !== undefined
+          ? customRegistriesByScope.get(projectId)
+          : customRegistriesByScope.get('__default__');
+      const customs = customScope
+        ? Array.from(customScope.values()).map((entry) => entry.metadata)
+        : [];
+      return [...builtIns, ...customs];
+    },
 
-    registerStyle: (input: RegisterCslStyleInput): Result<CslStyleMetadata> => {
+    registerStyle: (input: RegisterCslStyleInput, projectId?: string): Result<CslStyleMetadata> => {
       const parsed = RegisterCslStyleInputSchema.safeParse(input);
       if (!parsed.success) {
         return err({
           code: 'VALIDATION_ERROR',
           message: parsed.error.issues[0]?.message ?? 'Invalid CSL style registration payload',
+        });
+      }
+      if (BUILTIN_ID_SET.has(parsed.data.id) || builtInRegistry.has(parsed.data.id)) {
+        return err({
+          code: 'FORBIDDEN',
+          message: `Built-in CSL style "${parsed.data.id}" cannot be overwritten`,
+        });
+      }
+      const scopeMap = getScopeMap(projectId);
+      if (scopeMap.has(parsed.data.id)) {
+        return err({
+          code: 'CONFLICT',
+          message: `CSL style "${parsed.data.id}" is already registered`,
+        });
+      }
+      if (scopeMap.size >= maxCustomStyles) {
+        return err({
+          code: 'CONFLICT',
+          message: `Custom CSL style registry limit (${maxCustomStyles}) reached`,
         });
       }
       const xmlCheck = validateCslXmlTemplate(parsed.data.xml, localeXml);
@@ -425,7 +571,7 @@ export function createCslFormatterService(): CslFormatterService {
         isBuiltIn: false,
         cslVersion: '1.0.2',
       });
-      registry.set(metadata.id, { metadata, xml: parsed.data.xml });
+      scopeMap.set(metadata.id, { metadata, xml: parsed.data.xml });
       return ok(metadata);
     },
 
@@ -434,7 +580,7 @@ export function createCslFormatterService(): CslFormatterService {
       if (!parsedStyleId.success) {
         return err({ code: 'VALIDATION_ERROR', message: 'Invalid citation styleId' });
       }
-      const styleEntry = registry.get(parsedStyleId.data);
+      const styleEntry = resolveStyleEntry(parsedStyleId.data, input.projectId);
       if (!styleEntry) {
         return err({
           code: 'NOT_FOUND',
@@ -448,55 +594,12 @@ export function createCslFormatterService(): CslFormatterService {
           message: parsedDoc.error.issues[0]?.message ?? 'Invalid document JSON',
         });
       }
-
-      const refsByLowerKey = new Map<string, Reference>();
-      const refsByCanonicalKey = new Map<string, Reference>();
-      const cslItemsByKey = new Map<string, CslItemJson>();
-      for (const ref of input.references) {
-        refsByLowerKey.set(ref.citeKey.toLowerCase(), ref);
-        refsByCanonicalKey.set(ref.citeKey, ref);
-        cslItemsByKey.set(ref.citeKey, referenceToCslItem(ref));
-      }
-
-      const engine = new CSL.Engine(
-        {
-          retrieveLocale: () => localeXml,
-          retrieveItem: (id: string) => {
-            const item = cslItemsByKey.get(id);
-            return item ? { ...item } : undefined;
-          },
-        },
-        styleEntry.xml,
-      );
-
-      const occurrences = extractDocumentCitationOccurrences(parsedDoc.data);
-      const { inlineCitations, unresolvedWarnings, citedCanonicalKeys } = runInlineClusters(
-        engine,
-        occurrences,
-        refsByLowerKey,
-      );
-      const entries = buildBibliographyEntries(
-        engine,
-        styleEntry.metadata,
-        refsByCanonicalKey,
-        citedCanonicalKeys,
-      );
-
-      const bibliography = RenderedBibliographySchema.parse({
-        styleId: styleEntry.metadata.id,
-        heading: styleEntry.metadata.id === 'mla-9' ? 'Works Cited' : 'References',
-        entries,
-        isReadOnly: true,
-        totalCitedSources: entries.length,
-      });
-
-      return ok(
-        FormatDocumentCitationsResponseSchema.parse({
-          styleId: styleEntry.metadata.id,
-          inlineCitations,
-          bibliography,
-          unresolvedWarnings,
-        }),
+      return formatWithEngine(
+        styleEntry,
+        parsedDoc.data,
+        input.references,
+        localeXml,
+        engineFactory,
       );
     },
   };

@@ -1,6 +1,7 @@
 import {
   ExportDocumentInputSchema,
   ImportDocxInputSchema,
+  MAX_DOCX_IMPORT_BASE64_CHARS,
   UuidSchema,
   type ProjectAction,
 } from '@sunrise/shared';
@@ -10,6 +11,8 @@ import type { DocumentExportService, IoActor } from '../services/document-export
 import type { DocumentImportService } from '../services/document-import-service.js';
 import type { ProjectService } from '../services/project-service.js';
 import { sendErrorReply } from './auth-controller.js';
+
+export const DOCX_IMPORT_BODY_LIMIT_BYTES = MAX_DOCX_IMPORT_BASE64_CHARS + 64 * 1024;
 
 export interface DocumentIoRouteGuardOptions {
   readonly assertFileInProject?: (projectId: string, fileId: string) => Promise<boolean>;
@@ -52,8 +55,12 @@ async function verifyImportSourceOwnership(
   projectId: string,
   sourceFileId: string | undefined,
 ): Promise<boolean> {
-  if (!sourceFileId || !guards?.assertFileInProject) {
+  if (!sourceFileId) {
     return true;
+  }
+  if (!guards?.assertFileInProject) {
+    sendErrorReply(reply, 'NOT_FOUND', 'Source file not found in this project');
+    return false;
   }
   const owned = await guards.assertFileInProject(projectId, sourceFileId);
   if (!owned) {
@@ -71,40 +78,46 @@ export function registerDocumentIoRoutes(
   importService: DocumentImportService,
   guards?: DocumentIoRouteGuardOptions,
 ): void {
-  app.post('/projects/:projectId/documents/import/docx', async (request, reply) => {
-    const projectId = readUuidParam(request.params, 'projectId');
-    if (!projectId) {
-      return sendErrorReply(reply, 'VALIDATION_ERROR', 'Invalid projectId parameter');
-    }
-    const actor = await resolveIoActor(
-      request,
-      reply,
-      authService,
-      projectService,
-      projectId,
-      'edit_documents',
-    );
-    if (!actor) {
-      return reply;
-    }
-    const body = typeof request.body === 'object' && request.body !== null ? request.body : {};
-    const parsed = ImportDocxInputSchema.safeParse({ ...body, projectId });
-    if (!parsed.success) {
-      return sendErrorReply(
+  app.post(
+    '/projects/:projectId/documents/import/docx',
+    { bodyLimit: DOCX_IMPORT_BODY_LIMIT_BYTES },
+    async (request, reply) => {
+      const projectId = readUuidParam(request.params, 'projectId');
+      if (!projectId) {
+        return sendErrorReply(reply, 'VALIDATION_ERROR', 'Invalid projectId parameter');
+      }
+      const actor = await resolveIoActor(
+        request,
         reply,
-        'VALIDATION_ERROR',
-        parsed.error.issues[0]?.message ?? 'Invalid DOCX import payload',
+        authService,
+        projectService,
+        projectId,
+        'edit_documents',
       );
-    }
-    if (!(await verifyImportSourceOwnership(reply, guards, projectId, parsed.data.sourceFileId))) {
-      return reply;
-    }
-    const result = await importService.importDocx(actor, parsed.data);
-    if (!result.ok) {
-      return sendErrorReply(reply, result.error.code, result.error.message);
-    }
-    return reply.code(201).send(result);
-  });
+      if (!actor) {
+        return reply;
+      }
+      const body = typeof request.body === 'object' && request.body !== null ? request.body : {};
+      const parsed = ImportDocxInputSchema.safeParse({ ...body, projectId });
+      if (!parsed.success) {
+        return sendErrorReply(
+          reply,
+          'VALIDATION_ERROR',
+          parsed.error.issues[0]?.message ?? 'Invalid DOCX import payload',
+        );
+      }
+      if (
+        !(await verifyImportSourceOwnership(reply, guards, projectId, parsed.data.sourceFileId))
+      ) {
+        return reply;
+      }
+      const result = await importService.importDocx(actor, parsed.data);
+      if (!result.ok) {
+        return sendErrorReply(reply, result.error.code, result.error.message);
+      }
+      return reply.code(201).send(result);
+    },
+  );
 
   app.post('/projects/:projectId/documents/:documentId/export', async (request, reply) => {
     const projectId = readUuidParam(request.params, 'projectId');

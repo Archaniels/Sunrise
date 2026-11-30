@@ -64,7 +64,8 @@ async function ensureDocumentOwned(
   documentId: string,
 ): Promise<boolean> {
   if (!deps.assertDocumentInProject) {
-    return true;
+    sendErrorReply(reply, 'NOT_FOUND', 'Document not found in this project');
+    return false;
   }
   const owned = await deps.assertDocumentInProject(projectId, documentId);
   if (!owned) {
@@ -215,6 +216,40 @@ function registerMentionRoutes(
   });
 }
 
+async function handleScopedCslRegistration(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  authService: AuthService,
+  projectService: ProjectService,
+  deps: CitationRouteDeps,
+  projectId: string,
+): Promise<FastifyReply> {
+  const actor = await resolveCitationActor(
+    request,
+    reply,
+    authService,
+    projectService,
+    projectId,
+    'edit_documents',
+  );
+  if (!actor) {
+    return reply;
+  }
+  const parsed = RegisterCslStyleInputSchema.safeParse(request.body);
+  if (!parsed.success) {
+    return sendErrorReply(
+      reply,
+      'VALIDATION_ERROR',
+      parsed.error.issues[0]?.message ?? 'Invalid CSL style payload',
+    );
+  }
+  const result = deps.cslService.registerStyle(parsed.data, projectId);
+  if (!result.ok) {
+    return sendErrorReply(reply, result.error.code, result.error.message);
+  }
+  return reply.code(201).send(result);
+}
+
 function registerCslRoutes(
   app: FastifyInstance,
   authService: AuthService,
@@ -229,24 +264,57 @@ function registerCslRoutes(
     return reply.code(200).send(ok(deps.cslService.listStyles()));
   });
 
-  app.post('/csl/styles', async (request, reply) => {
-    const me = await authService.getMe(request.headers.authorization);
-    if (!me.ok) {
-      return sendErrorReply(reply, me.error.code, me.error.message);
+  app.get('/projects/:projectId/csl/styles', async (request, reply) => {
+    const projectId = readUuidParam(request.params, 'projectId');
+    if (!projectId) {
+      return sendErrorReply(reply, 'VALIDATION_ERROR', 'Invalid projectId parameter');
     }
-    const parsed = RegisterCslStyleInputSchema.safeParse(request.body);
-    if (!parsed.success) {
+    const actor = await resolveCitationActor(
+      request,
+      reply,
+      authService,
+      projectService,
+      projectId,
+      'read',
+    );
+    if (!actor) {
+      return reply;
+    }
+    return reply.code(200).send(ok(deps.cslService.listStyles(projectId)));
+  });
+
+  app.post('/projects/:projectId/csl/styles', async (request, reply) => {
+    const projectId = readUuidParam(request.params, 'projectId');
+    if (!projectId) {
+      return sendErrorReply(reply, 'VALIDATION_ERROR', 'Invalid projectId parameter');
+    }
+    return handleScopedCslRegistration(
+      request,
+      reply,
+      authService,
+      projectService,
+      deps,
+      projectId,
+    );
+  });
+
+  app.post('/csl/styles', async (request, reply) => {
+    const projectId = readUuidParam(request.body, 'projectId');
+    if (!projectId) {
       return sendErrorReply(
         reply,
         'VALIDATION_ERROR',
-        parsed.error.issues[0]?.message ?? 'Invalid CSL style payload',
+        'A valid projectId is required to register a custom CSL style',
       );
     }
-    const result = deps.cslService.registerStyle(parsed.data);
-    if (!result.ok) {
-      return sendErrorReply(reply, result.error.code, result.error.message);
-    }
-    return reply.code(201).send(result);
+    return handleScopedCslRegistration(
+      request,
+      reply,
+      authService,
+      projectService,
+      deps,
+      projectId,
+    );
   });
 
   app.post('/projects/:projectId/citations/format', async (request, reply) => {
@@ -279,6 +347,7 @@ function registerCslRoutes(
       styleId: parsed.data.styleId,
       contentJson: parsed.data.contentJson,
       references,
+      projectId,
     });
     if (!formatted.ok) {
       return sendErrorReply(reply, formatted.error.code, formatted.error.message);

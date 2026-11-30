@@ -16,6 +16,7 @@ export interface PdfExportRenderInput {
   readonly includeBibliography: boolean;
   readonly paperSize: PaperSize;
   readonly resolveImageBytes?: (fileId: string) => Promise<Uint8Array | null>;
+  readonly warnings?: string[];
 }
 
 interface PdfCursor {
@@ -27,6 +28,7 @@ interface PdfCursor {
   readonly mono: PDFFont;
   readonly citationMap: ReadonlyMap<string, string>;
   readonly resolveImageBytes?: (fileId: string) => Promise<Uint8Array | null>;
+  readonly warnings: string[];
   page: PDFPage;
   y: number;
 }
@@ -206,6 +208,40 @@ function isJpegBytes(bytes: Uint8Array): boolean {
   return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
 }
 
+async function tryEmbedPdfImage(
+  cursor: PdfCursor,
+  bytes: Uint8Array,
+  altLabel: string,
+): Promise<Awaited<ReturnType<PDFDocument['embedPng']>> | null> {
+  try {
+    return isPngBytes(bytes)
+      ? await cursor.pdfDoc.embedPng(bytes)
+      : await cursor.pdfDoc.embedJpg(bytes);
+  } catch {
+    cursor.warnings.push(`Could not embed figure "${altLabel.slice(0, 120)}": invalid image data`);
+    return null;
+  }
+}
+
+function paintEmbeddedImage(
+  cursor: PdfCursor,
+  embedded: Awaited<ReturnType<PDFDocument['embedPng']>>,
+  preferredWidthPx: number | null,
+): void {
+  const maxW = cursor.pageSize[0] - MARGIN_X * 2;
+  const targetW = Math.min(maxW, preferredWidthPx ?? embedded.width);
+  const scale = targetW / Math.max(1, embedded.width);
+  const targetH = Math.min(260, embedded.height * scale);
+  ensureSpace(cursor, targetH + 24);
+  cursor.page.drawImage(embedded, {
+    x: MARGIN_X,
+    y: cursor.y - targetH,
+    width: targetW,
+    height: targetH,
+  });
+  cursor.y -= targetH + 6;
+}
+
 async function drawPdfImageBlock(
   cursor: PdfCursor,
   block: Extract<DocumentBlockNode, { readonly type: 'image' }>,
@@ -215,21 +251,10 @@ async function drawPdfImageBlock(
       ? await cursor.resolveImageBytes(block.attrs.fileId)
       : null;
   if (bytes && (isPngBytes(bytes) || isJpegBytes(bytes))) {
-    const embedded = isPngBytes(bytes)
-      ? await cursor.pdfDoc.embedPng(bytes)
-      : await cursor.pdfDoc.embedJpg(bytes);
-    const maxW = cursor.pageSize[0] - MARGIN_X * 2;
-    const targetW = Math.min(maxW, block.attrs.widthPx ?? embedded.width);
-    const scale = targetW / Math.max(1, embedded.width);
-    const targetH = Math.min(260, embedded.height * scale);
-    ensureSpace(cursor, targetH + 24);
-    cursor.page.drawImage(embedded, {
-      x: MARGIN_X,
-      y: cursor.y - targetH,
-      width: targetW,
-      height: targetH,
-    });
-    cursor.y -= targetH + 6;
+    const embedded = await tryEmbedPdfImage(cursor, bytes, block.attrs.alt || 'Embedded figure');
+    if (embedded) {
+      paintEmbeddedImage(cursor, embedded, block.attrs.widthPx);
+    }
   }
   const label = block.attrs.caption ?? `[Figure: ${block.attrs.alt || 'Embedded figure'}]`;
   drawWrappedParagraph(cursor, label, cursor.italic, 9.5, 0, 10);
@@ -310,6 +335,20 @@ async function drawPdfBlock(cursor: PdfCursor, block: DocumentBlockNode): Promis
   }
 }
 
+function drawPdfBibliographySection(
+  cursor: PdfCursor,
+  formattedCitations: FormatDocumentCitationsResponse,
+  includeBibliography: boolean,
+): void {
+  if (!includeBibliography || formattedCitations.bibliography.entries.length === 0) {
+    return;
+  }
+  drawWrappedParagraph(cursor, formattedCitations.bibliography.heading, cursor.bold, 14, 0, 8);
+  for (const entry of formattedCitations.bibliography.entries) {
+    drawWrappedParagraph(cursor, entry.formattedText, cursor.regular, 10, 12, 6);
+  }
+}
+
 export async function renderDocumentToPdfBytes(input: PdfExportRenderInput): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.create();
   pdfDoc.setTitle(sanitizeWinAnsiText(input.title));
@@ -336,6 +375,7 @@ export async function renderDocumentToPdfBytes(input: PdfExportRenderInput): Pro
     mono,
     citationMap,
     ...(input.resolveImageBytes ? { resolveImageBytes: input.resolveImageBytes } : {}),
+    warnings: input.warnings ?? [],
     page,
     y: pageSize[1] - MARGIN_Y,
   };
@@ -345,18 +385,11 @@ export async function renderDocumentToPdfBytes(input: PdfExportRenderInput): Pro
   }
 
   for (const block of input.contentJson.content) {
-    if (block.type === 'bibliography') {
-      continue;
-    }
-    await drawPdfBlock(cursor, block);
-  }
-
-  if (input.includeBibliography && input.formattedCitations.bibliography.entries.length > 0) {
-    drawWrappedParagraph(cursor, input.formattedCitations.bibliography.heading, bold, 14, 0, 8);
-    for (const entry of input.formattedCitations.bibliography.entries) {
-      drawWrappedParagraph(cursor, entry.formattedText, regular, 10, 12, 6);
+    if (block.type !== 'bibliography') {
+      await drawPdfBlock(cursor, block);
     }
   }
 
+  drawPdfBibliographySection(cursor, input.formattedCitations, input.includeBibliography);
   return pdfDoc.save();
 }

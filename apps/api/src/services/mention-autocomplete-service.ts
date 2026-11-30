@@ -75,6 +75,7 @@ export interface DocumentCitationRepository {
 export interface MentionAutocompleteServiceDeps {
   readonly listProjectReferences: (projectId: string) => Promise<readonly Reference[]>;
   readonly listProjectFiles: (projectId: string) => Promise<readonly MentionFileItem[]>;
+  readonly assertDocumentInProject?: (projectId: string, documentId: string) => Promise<boolean>;
   readonly searchFederatedLiterature?: (
     query: string,
     limit: number,
@@ -458,6 +459,36 @@ function executeInCitationTransaction<T>(
   return fn(repo);
 }
 
+async function verifyDocumentOwnership(
+  assertDocumentInProject: MentionAutocompleteServiceDeps['assertDocumentInProject'],
+  projectId: string,
+  documentId: string,
+): Promise<Result<true>> {
+  if (!assertDocumentInProject) {
+    return err({ code: 'NOT_FOUND', message: 'Document not found in this project' });
+  }
+  const owned = await assertDocumentInProject(projectId, documentId);
+  if (!owned) {
+    return err({ code: 'NOT_FOUND', message: 'Document not found in this project' });
+  }
+  return ok(true);
+}
+
+function createInMemoryDocumentOwnershipBinder(): (
+  projectId: string,
+  documentId: string,
+) => Promise<boolean> {
+  const owners = new Map<string, string>();
+  return async (projectId: string, documentId: string): Promise<boolean> => {
+    const existing = owners.get(documentId);
+    if (existing === undefined) {
+      owners.set(documentId, projectId);
+      return true;
+    }
+    return existing === projectId;
+  };
+}
+
 export function createMentionAutocompleteService(
   deps: MentionAutocompleteServiceDeps,
 ): MentionAutocompleteService {
@@ -521,6 +552,14 @@ export function createMentionAutocompleteService(
           message: parsed.error.issues[0]?.message ?? 'Invalid save-and-cite payload',
         });
       }
+      const docOwnership = await verifyDocumentOwnership(
+        deps.assertDocumentInProject,
+        parsed.data.projectId,
+        parsed.data.documentId,
+      );
+      if (!docOwnership.ok) {
+        return docOwnership;
+      }
       const paper = parsed.data.paper;
       const createOutcome = await deps.referenceService.createReference(actor, {
         projectId: parsed.data.projectId,
@@ -582,6 +621,14 @@ export function createMentionAutocompleteService(
           message: parsedDoc.error.issues[0]?.message ?? 'Invalid AcademicDocJson payload',
         });
       }
+      const docOwnership = await verifyDocumentOwnership(
+        deps.assertDocumentInProject,
+        projectId,
+        documentId,
+      );
+      if (!docOwnership.ok) {
+        return docOwnership;
+      }
       const projectRefs = await deps.listProjectReferences(projectId);
       const { links, unresolvedWarnings } = resolveSyncedLinksAndWarnings(
         projectId,
@@ -632,6 +679,7 @@ export function createInMemoryMentionAutocompleteService(
     },
     listProjectFiles: async (projectId) =>
       seed.files.filter((file) => file.projectId === projectId),
+    assertDocumentInProject: createInMemoryDocumentOwnershipBinder(),
     searchFederatedLiterature: async (query, limit) => {
       const needle = query.trim().toLowerCase();
       const matched = seed.federatedPapers

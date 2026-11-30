@@ -511,6 +511,7 @@ async function buildExportArtifacts(params: {
 }): Promise<{
   readonly primaryFile: ExportedFileArtifact;
   readonly companionFiles: ExportedFileArtifact[];
+  readonly extraWarnings: string[];
 }> {
   const { parsed, document, references, formatted, resolveImageBytes } = params;
   const baseName = buildSafeExportBaseName(document.title);
@@ -524,7 +525,11 @@ async function buildExportArtifacts(params: {
       parsed.includeTitleHeader,
       parsed.includeBibliography,
     );
-    return { primaryFile: buildUtf8Artifact(primaryFileName, mimeType, md), companionFiles: [] };
+    return {
+      primaryFile: buildUtf8Artifact(primaryFileName, mimeType, md),
+      companionFiles: [],
+      extraWarnings: [],
+    };
   }
   if (parsed.format === 'latex') {
     const bundle = renderDocumentToLatexBundle(
@@ -536,6 +541,7 @@ async function buildExportArtifacts(params: {
     return {
       primaryFile: buildUtf8Artifact(primaryFileName, mimeType, bundle.tex),
       companionFiles: [buildUtf8Artifact('references.bib', 'application/x-bibtex', bundle.bib)],
+      extraWarnings: [],
     };
   }
   if (parsed.format === 'docx') {
@@ -550,8 +556,10 @@ async function buildExportArtifacts(params: {
     return {
       primaryFile: buildBase64Artifact(primaryFileName, mimeType, docxBuffer),
       companionFiles: [],
+      extraWarnings: [],
     };
   }
+  const pdfWarnings: string[] = [];
   const pdfBytes = await renderDocumentToPdfBytes({
     title: document.title,
     contentJson: document.contentJson,
@@ -560,10 +568,12 @@ async function buildExportArtifacts(params: {
     includeBibliography: parsed.includeBibliography,
     paperSize: parsed.paperSize,
     ...(resolveImageBytes ? { resolveImageBytes } : {}),
+    warnings: pdfWarnings,
   });
   return {
     primaryFile: buildBase64Artifact(primaryFileName, mimeType, pdfBytes),
     companionFiles: [],
+    extraWarnings: pdfWarnings,
   };
 }
 
@@ -602,7 +612,7 @@ export function createDocumentExportService(
         ? (fileId: string) =>
             deps.readFileBytes?.(parsed.data.projectId, fileId) ?? Promise.resolve(null)
         : undefined;
-      const { primaryFile, companionFiles } = await buildExportArtifacts({
+      const { primaryFile, companionFiles, extraWarnings } = await buildExportArtifacts({
         parsed: parsed.data,
         document,
         references,
@@ -623,7 +633,10 @@ export function createDocumentExportService(
             formattedResult.value,
             parsed.data.includeBibliography,
           ),
-          warnings: formattedResult.value.unresolvedWarnings.map((warning) => warning.message),
+          warnings: [
+            ...formattedResult.value.unresolvedWarnings.map((warning) => warning.message),
+            ...extraWarnings,
+          ],
         }),
       );
     },

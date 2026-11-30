@@ -429,6 +429,14 @@ describe('Phase 3 API HTTP integration and desktop security hardening', () => {
         return res.ok ? res.value : [];
       },
       listProjectFiles: async () => [],
+      assertDocumentInProject: async (pid, did) => {
+        const res = await documentService.getDocument(
+          { userId: signup.value.user.id, role: 'owner' },
+          pid,
+          did,
+        );
+        return res.ok;
+      },
       referenceService,
       citationRepository: citationRepo,
     });

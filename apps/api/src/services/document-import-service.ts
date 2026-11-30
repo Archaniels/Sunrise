@@ -33,6 +33,7 @@ export interface ImportActor {
 
 export interface DocumentImportServiceDeps {
   readonly documentService: DocumentService;
+  readonly assertFileInProject?: (projectId: string, fileId: string) => Promise<boolean>;
   readonly readFileBytes?: (projectId: string, fileId: string) => Promise<Uint8Array | null>;
 }
 
@@ -384,26 +385,63 @@ async function convertDocxBufferToHtml(
   }
 }
 
+async function verifyOptionalSourceFileOwnership(
+  deps: DocumentImportServiceDeps,
+  projectId: string,
+  sourceFileId: string | undefined,
+): Promise<Result<true>> {
+  if (!sourceFileId) {
+    return ok(true);
+  }
+  if (!deps.assertFileInProject) {
+    return err({ code: 'NOT_FOUND', message: 'Source DOCX file not found in this project' });
+  }
+  const owned = await deps.assertFileInProject(projectId, sourceFileId);
+  if (!owned) {
+    return err({ code: 'NOT_FOUND', message: 'Source DOCX file not found in this project' });
+  }
+  return ok(true);
+}
+
+function validateImportRequest(
+  actor: ImportActor,
+  input: ImportDocxInput,
+): Result<ReturnType<typeof ImportDocxInputSchema.parse>> {
+  if (!canRoleEditDocuments(actor.role)) {
+    return err({ code: 'FORBIDDEN', message: 'Insufficient role to import DOCX documents' });
+  }
+  const parsed = ImportDocxInputSchema.safeParse(input);
+  if (!parsed.success) {
+    return err({
+      code: 'VALIDATION_ERROR',
+      message: parsed.error.issues[0]?.message ?? 'Invalid DOCX import payload',
+    });
+  }
+  return ok(parsed.data);
+}
+
 export function createDocumentImportService(
   deps: DocumentImportServiceDeps,
 ): DocumentImportService {
   return {
     importDocx: async (actor, input): Promise<Result<ImportDocxResponse>> => {
-      if (!canRoleEditDocuments(actor.role)) {
-        return err({ code: 'FORBIDDEN', message: 'Insufficient role to import DOCX documents' });
+      const validated = validateImportRequest(actor, input);
+      if (!validated.ok) {
+        return validated;
       }
-      const parsed = ImportDocxInputSchema.safeParse(input);
-      if (!parsed.success) {
-        return err({
-          code: 'VALIDATION_ERROR',
-          message: parsed.error.issues[0]?.message ?? 'Invalid DOCX import payload',
-        });
+      const sourceCheck = await verifyOptionalSourceFileOwnership(
+        deps,
+        validated.value.projectId,
+        validated.value.sourceFileId,
+      );
+      if (!sourceCheck.ok) {
+        return sourceCheck;
       }
       const bytesResult = await resolveDocxBytes(
         deps,
-        parsed.data.projectId,
-        parsed.data.sourceFileId,
-        parsed.data.docxBase64,
+        validated.value.projectId,
+        validated.value.sourceFileId,
+        validated.value.docxBase64,
       );
       if (!bytesResult.ok) {
         return bytesResult;
@@ -416,11 +454,11 @@ export function createDocumentImportService(
 
       const { doc, stats } = convertHtmlToAcademicDoc(htmlResult.value.html);
       const created = await deps.documentService.createDocument(actor, {
-        projectId: parsed.data.projectId,
-        title: parsed.data.title ?? 'Imported Document',
+        projectId: validated.value.projectId,
+        title: validated.value.title ?? 'Imported Document',
         contentJson: doc,
-        citationStyleId: parsed.data.citationStyleId,
-        fileId: parsed.data.sourceFileId ?? null,
+        citationStyleId: validated.value.citationStyleId,
+        fileId: validated.value.sourceFileId ?? null,
       });
       if (!created.ok) {
         return created;

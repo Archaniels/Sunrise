@@ -123,9 +123,21 @@ function registerPhase3ServerRoutes(
   phase2Services: ApiPhase2Services | undefined,
   phase3Services: ApiPhase3Services,
 ): void {
-  const assertAnyFileInProject = async (projectId: string, fileId: string): Promise<boolean> => {
-    const bytes = await phase1Services.fileExplorerService.readFileBytes(projectId, fileId);
-    return bytes !== null;
+  const assertAnyFileInProject = (projectId: string, fileId: string): Promise<boolean> =>
+    phase1Services.fileExplorerService.hasNonFolderFileInProject(projectId, fileId);
+  const assertDocumentInProject = async (
+    projectId: string,
+    documentId: string,
+  ): Promise<boolean> => {
+    if (!phase3Services.documentService) {
+      return false;
+    }
+    const res = await phase3Services.documentService.getDocument(
+      INTERNAL_VIEWER_ACTOR,
+      projectId,
+      documentId,
+    );
+    return res.ok;
   };
   if (phase3Services.documentService) {
     registerDocumentRoutes(
@@ -149,18 +161,7 @@ function registerPhase3ServerRoutes(
         });
         return res.ok ? res.value : [];
       },
-      ...(phase3Services.documentService
-        ? {
-            assertDocumentInProject: async (projectId, documentId) => {
-              const res = await phase3Services.documentService?.getDocument(
-                INTERNAL_VIEWER_ACTOR,
-                projectId,
-                documentId,
-              );
-              return res?.ok === true;
-            },
-          }
-        : {}),
+      assertDocumentInProject,
     });
   }
   if (phase3Services.documentExportService && phase3Services.documentImportService) {

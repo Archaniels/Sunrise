@@ -403,7 +403,7 @@ async function verifyDocumentFileOwnership(
     return ok(true);
   }
   if (!assertFileInProject) {
-    return ok(true);
+    return err({ code: 'NOT_FOUND', message: 'File not found in this project' });
   }
   const owned = await assertFileInProject(projectId, fileId);
   if (!owned) {
@@ -652,14 +652,6 @@ function buildSnapshotHandlers(
           return err({ code: 'NOT_FOUND', message: 'Document snapshot not found' });
         }
         const nowIso = now().toISOString();
-        const preRestore = buildSnapshotRecord(
-          existing,
-          `Before restore to v${target.version}`,
-          'pre_restore',
-          actor.userId,
-          nowIso,
-        );
-        await txRepo.insertSnapshot(preRestore);
         const restored = await txRepo.updateDocumentIfVersionMatches(
           parsed.data.projectId,
           parsed.data.documentId,
@@ -680,6 +672,14 @@ function buildSnapshotHandlers(
           }
           return ok(buildVersionConflictOutcome(latest, parsed.data.expectedVersion));
         }
+        const preRestore = buildSnapshotRecord(
+          existing,
+          `Before restore to v${target.version}`,
+          'pre_restore',
+          actor.userId,
+          nowIso,
+        );
+        await txRepo.insertSnapshot(preRestore);
         return ok(UpdateDocumentOutcomeSchema.parse({ status: 'updated', document: restored }));
       });
     },

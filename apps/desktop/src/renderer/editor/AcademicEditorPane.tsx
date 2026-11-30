@@ -13,7 +13,6 @@ import {
   type MentionAutocompleteResponse,
   type ProjectRole,
 } from '@sunrise/shared';
-import type { JSONContent } from '@tiptap/core';
 import { EditorContent, useEditor } from '@tiptap/react';
 import katex from 'katex';
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
@@ -22,12 +21,11 @@ import {
   createMentionAutocompleteController,
   flattenMentionSuggestions,
 } from './mention-autocomplete-state.js';
-import { createAcademicEditorExtensions } from './tiptap-extensions.js';
-
-function toTipTapJsonContent(doc: AcademicDocJson): JSONContent {
-  const parsed: unknown = JSON.parse(JSON.stringify(doc));
-  return typeof parsed === 'object' && parsed !== null ? (parsed as JSONContent) : { type: 'doc' };
-}
+import {
+  academicDocToTipTapContent,
+  createAcademicEditorExtensions,
+  parseSelectedCitationStyleId,
+} from './tiptap-extensions.js';
 
 export interface AcademicEditorPaneProps {
   readonly document: AcademicDocument;
@@ -111,7 +109,7 @@ export function AcademicEditorPane({
 
   const editor = useEditor({
     extensions,
-    content: toTipTapJsonContent(document.contentJson),
+    content: academicDocToTipTapContent(document.contentJson),
     editable: !autosaveState.isReadOnly,
     onUpdate: ({ editor: instance }) => {
       const parsed = AcademicDocJsonSchema.safeParse(instance.getJSON());
@@ -141,7 +139,12 @@ export function AcademicEditorPane({
           aria-label="Citation style"
           value={document.citationStyleId}
           disabled={autosaveState.isReadOnly}
-          onChange={(event) => onStyleChange?.(event.target.value as CslStyleId)}
+          onChange={(event) => {
+            const nextStyle = parseSelectedCitationStyleId(event.target.value);
+            if (nextStyle !== null) {
+              onStyleChange?.(nextStyle);
+            }
+          }}
         >
           {BUILTIN_CSL_STYLE_IDS.map((styleId) => (
             <option key={styleId} value={styleId}>
