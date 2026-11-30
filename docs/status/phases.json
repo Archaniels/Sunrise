@@ -1,7 +1,7 @@
 {
   "project": "sunrise",
   "schemaVersion": "1.0.0",
-  "updatedAt": "2026-11-30T10:58:00+07:00",
+  "updatedAt": "2026-11-30T11:55:00+07:00",
   "activePhase": 3,
   "phases": [
     {
@@ -161,45 +161,45 @@
         {
           "id": "3.1",
           "title": "TipTap Structured Academic Editor, Comments & Autosave",
-          "status": "in_progress",
+          "status": "done",
           "stages": {
             "stage1ContractsTests": "done",
             "humanGate": "done",
-            "stage2Implementation": "in_progress",
-            "stage3Verification": "pending"
+            "stage2Implementation": "done",
+            "stage3Verification": "done"
           }
         },
         {
           "id": "3.2",
           "title": "Inline @ Global/Citation Autocomplete & [@citekey] Engine",
-          "status": "in_progress",
+          "status": "done",
           "stages": {
             "stage1ContractsTests": "done",
             "humanGate": "done",
-            "stage2Implementation": "in_progress",
-            "stage3Verification": "pending"
+            "stage2Implementation": "done",
+            "stage3Verification": "done"
           }
         },
         {
           "id": "3.3",
           "title": "CSL Citation Formatter (citeproc) & Auto-Updating Bibliography",
-          "status": "in_progress",
+          "status": "done",
           "stages": {
             "stage1ContractsTests": "done",
             "humanGate": "done",
-            "stage2Implementation": "in_progress",
-            "stage3Verification": "pending"
+            "stage2Implementation": "done",
+            "stage3Verification": "done"
           }
         },
         {
           "id": "3.4",
           "title": "Live LaTeX Equations (KaTeX) & Document Import/Export Pipeline",
-          "status": "in_progress",
+          "status": "done",
           "stages": {
             "stage1ContractsTests": "done",
             "humanGate": "done",
-            "stage2Implementation": "in_progress",
-            "stage3Verification": "pending"
+            "stage2Implementation": "done",
+            "stage3Verification": "done"
           }
         }
       ]
